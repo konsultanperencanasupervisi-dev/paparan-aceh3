@@ -120,7 +120,8 @@ function infoKab() {
 }
 function peta() {
   if (!window.L) { $('#map').innerHTML = '<p class="empty">Peta perlu koneksi internet.</p>'; return; }
-  const pts = DATA.fasum.filter(f => f.lat);
+  const rank = { 'Tidak Perlu': 0, 'Selesai': 0, 'Ditangani': 1, 'Dalam Penanganan': 1, 'Menunggu Keputusan': 2 };
+  const pts = DATA.fasum.filter(f => f.lat).sort((a, b) => rank[a.status] - rank[b.status]); // merah digambar terakhir (paling atas)
   MAP = L.map('map'); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(MAP);
   const b = [];
   pts.forEach(f => { b.push([f.lat, f.lon]);
