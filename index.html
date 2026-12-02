@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard PPK · Paparan Harian Aceh 3</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <img src="icon-192.png" alt="" class="logo">
+  <div class="ttl">
+    <div class="kicker">Paparan harian · MK Penanganan Keadaan Darurat Pasca Bencana Aceh 3</div>
+    <h1 id="judul">Dashboard PPK</h1>
+  </div>
+  <div class="tools">
+    <select id="kab" aria-label="Kabupaten/kota"></select>
+    <button id="refresh" class="btn">⟳ Muat ulang</button>
+    <button id="setBtn" class="btn ghost" title="Pengaturan">⚙</button>
+  </div>
+</header>
+<div id="info" class="info"></div>
+
+<section class="cards" id="cards"></section>
+
+<nav class="tabs" id="tabs">
+  <button data-t="kep" class="on">Perlu keputusan</button>
+  <button data-t="pan">Pantau penanganan</button>
+  <button data-t="hier">Semua (kecamatan → fasum)</button>
+  <button data-t="peta">Peta sebaran</button>
+  <button data-t="kab">Akses & kronologi</button>
+</nav>
+<main id="main"></main>
+
+<div id="lb" class="lb" hidden><img alt=""><div class="lbcap"></div><button class="btn" id="lbx">✕ Tutup</button></div>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let DATA = null, TAB = 'kep', MAP = null;
+const $ = s => document.querySelector(s);
+const kabSel = $('#kab');
+CFG.KAB.forEach(k => kabSel.add(new Option('Kab/Kota ' + k.nama, k.kode)));
+kabSel.value = LS.get('kab', CFG.DEFAULT_KAB);
+const key = () => LS.get('kode_baca', '');
+
+async function load() {
+  $('#info').textContent = 'Memuat data…';
+  try { DATA = await muatData(kabSel.value, key()); }
+  catch (e) { $('#info').textContent = 'Gagal memuat data: ' + e.message; return; }
+  $('#judul').textContent = `${DATA.kab.nama} · per ${tgl(DATA.tanggal_data)}`;
+  const src = DATA.sumber === 'live' ? '● Terhubung ke Google Sheet (data langsung)' :
+    '○ Menampilkan data dasar 29 Nov–1 Des 2026' + (apiUrl() ? '' : ' · server belum diatur (⚙)');
+  $('#info').innerHTML = esc(src) + (DATA.error ? ` · <b>${esc(DATA.error)}</b>` : '');
+  render();
+}
+function grp(sts) { return DATA.fasum.filter(f => sts.includes(f.status)); }
+
+function render() {
+  const K = grp(['Menunggu Keputusan']), P = grp(['Ditangani', 'Dalam Penanganan']), O = grp(['Tidak Perlu', 'Selesai']), A = DATA.fasum.filter(f => f.perhatian);
+  $('#cards').innerHTML = [
+    ['kep', 'st-kep', K.length, 'Perlu keputusan PPK'], ['pan', 'st-pan', P.length, 'Dalam penanganan'],
+    ['hier', 'st-ok', O.length, 'Tidak perlu / selesai'], ['att', 'st-att', A.length, 'Perhatian khusus']
+  ].map(([t, c, n, l]) => `<button class="card ${c}" data-go="${t}"><b>${n}</b><span>${l}</span></button>`).join('');
+  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => setTab(b.dataset.go === 'att' ? 'att' : b.dataset.go));
+  const m = $('#main');
+  if (TAB === 'kep') m.innerHTML = head('Lokasi baru: perlu keputusan PPK', 'Rusak dan belum dibersihkan/diperbaiki. Pilih tindakan pada tiap kartu.') + list(K, 'kep');
+  if (TAB === 'pan') m.innerHTML = head('Lokasi lama: pantau perkembangan penanganan', 'Sudah diputuskan ditangani. Catat progres bila ada.') + list(P, 'pan');
+  if (TAB === 'att') m.innerHTML = head('Perhatian khusus', 'Kondisi di luar dugaan yang dilaporkan lapangan.') + list(A, 'all');
+  if (TAB === 'hier') m.innerHTML = hier();
+  if (TAB === 'kab') m.innerHTML = infoKab();
+  if (TAB === 'peta') { m.innerHTML = '<div id="map"></div><p class="note">Pin berwarna sesuai status. Klik pin untuk ringkasan. Fasum tanpa koordinat tidak tampil di peta.</p>'; peta(); }
+  bind();
+}
+function head(t, s) { return `<h2>${esc(t)}</h2><p class="sub">${esc(s)}</p>`; }
+function badge(st) { return `<span class="badge ${STATUS[st].cls}">● ${STATUS[st].label}</span>`; }
+function list(arr, mode) { return arr.length ? `<div class="grid">${arr.map(f => card(f, mode)).join('')}</div>` : '<p class="empty">Tidak ada fasum pada kategori ini.</p>'; }
+function card(f, mode) {
+  const l = f.last || {};
+  const foto = f.foto.slice(0, 4).map((p, i) => `<img data-f="${f.id}" data-i="${i}" alt="foto ${i + 1}" loading="lazy">`).join('');
+  const koord = f.lat ? `${f.lat.toFixed(6)}° LU, ${f.lon.toFixed(6)}° BT · <a href="${f.link}" target="_blank" rel="noopener">(Link Maps)</a>` : '<i class="warn">Belum ada koordinat GPS</i>';
+  const tindak = f.status === 'Tidak Perlu' ? 'Tidak perlu tindakan penanganan.' : (l.usulan || '-');
+  const dec = f.keputusan ? `<p class="small"><b>Keputusan PPK:</b> ${esc(f.keputusan.keputusan)} (${tgl(f.keputusan.tanggal)})${f.keputusan.catatan ? ' · ' + esc(f.keputusan.catatan) : ''}</p>` : '';
+  const prog = f.progres != null ? `<div class="prog"><i style="width:${Math.min(100, f.progres)}%"></i><span>${f.progres}%</span></div>` : '';
+  const btn = mode === 'kep' ? `<div class="act"><button class="btn pri" data-k="Ditangani" data-id="${f.id}">✔ Setujui ditangani</button><button class="btn" data-k="Tunda" data-id="${f.id}">⏸ Tunda</button><button class="btn" data-k="Tidak perlu" data-id="${f.id}">✕ Tidak perlu</button></div>`
+    : mode === 'pan' ? `<div class="act"><button class="btn pri" data-k="Progres" data-id="${f.id}">＋ Catat progres</button></div>` : '';
+  const riw = f.updates.length > 1 ? `<details><summary>Riwayat ${f.updates.length} laporan</summary>${f.updates.slice().reverse().map(u => `<p class="small"><b>${tgl(u.tanggal)}</b> · ${esc(u.kondisi)}</p>`).join('')}</details>` : '';
+  return `<article class="fc ${f.perhatian ? 'att' : ''}">
+    <div class="ph">${foto || '<div class="nofoto">Belum ada foto</div>'}</div>
+    <div class="bd">
+      <div class="row">${badge(f.status)}${f.perhatian ? '<span class="badge st-att">⚑ Perhatian khusus</span>' : ''}</div>
+      <h3>${esc(f.nama)}</h3>
+      <p class="loc">Desa ${esc(f.desa)} · Kec. ${esc(f.kec)} · update ${tgl(f.update_terakhir)}</p>
+      <p class="small">${koord}</p>
+      <h4>Kondisi eksisting</h4><p>${esc(l.kondisi || '-')}</p>
+      <p class="small muted">Rusak: ${esc(l.rusak || '-')} · Pembersihan/perbaikan: ${esc(l.penanganan_lap || '-')}</p>
+      <h4>${f.status === 'Menunggu Keputusan' ? 'Usulan tindakan' : 'Tindakan penanganan'}</h4><p>${esc(tindak)}</p>
+      ${l.kendala ? `<p class="small"><b>Kendala:</b> ${esc(l.kendala)}</p>` : ''}
+      ${l.catatan || l.catatan_khusus ? `<p class="small note2"><b>Catatan khusus:</b> ${esc(l.catatan || l.catatan_khusus)}</p>` : ''}
+      ${dec}${prog}${riw}${btn}
+    </div></article>`;
+}
+function hier() {
+  const D = DATA, kecs = D.kec.filter(k => D.fasum.some(f => f.kec === k));
+  const sum = s => D.fasum.filter(f => s.includes(f.status)).length;
+  return `<div class="kabbox"><b>${esc(D.kab.nama)}</b> · ${D.fasum.length} fasum · ${sum(['Menunggu Keputusan'])} menunggu keputusan · ${sum(['Ditangani', 'Dalam Penanganan'])} dalam penanganan · ${sum(['Tidak Perlu', 'Selesai'])} tidak perlu/selesai</div>` +
+    kecs.map(k => { const fs = D.fasum.filter(f => f.kec === k);
+      return `<details class="kec" open><summary>Kec. ${esc(k)} <span>${fs.length} fasum</span></summary><div class="grid">${fs.map(f => card(f, f.status === 'Menunggu Keputusan' ? 'kep' : (['Ditangani', 'Dalam Penanganan'].includes(f.status) ? 'pan' : 'all'))).join('')}</div></details>`; }).join('');
+}
+function infoKab() {
+  const k = DATA.kab;
+  return `<h2>Akses dari Kota Banda Aceh</h2><div class="akses">${k.akses.map(a => `<figure><img src="${a.img}" alt="${esc(a.jalur)}" class="zoomable"><figcaption><b>${esc(a.jalur)}</b> · ${esc(a.jarak)} · ${esc(a.waktu)}</figcaption></figure>`).join('')}</div>
+    <p>✈ ${esc(k.akses_udara)}</p><p class="small muted">Ibu kota: ${esc(k.ibukota)} · Sumber rute: ${esc(k.akses_sumber)}</p>
+    <h2>Kronologi kejadian bencana</h2><ol class="tl">${k.kronologi.map(([d, t, s]) => `<li><b>${esc(d)}</b><p>${esc(t)}</p><span>Sumber: ${esc(s)}</span></li>`).join('')}</ol>`;
+}
+function peta() {
+  if (!window.L) { $('#map').innerHTML = '<p class="empty">Peta perlu koneksi internet.</p>'; return; }
+  const pts = DATA.fasum.filter(f => f.lat);
+  MAP = L.map('map'); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(MAP);
+  const b = [];
+  pts.forEach(f => { b.push([f.lat, f.lon]);
+    L.circleMarker([f.lat, f.lon], { radius: 9, color: '#fff', weight: 2, fillColor: STATUS[f.status].pin, fillOpacity: 1 })
+      .bindPopup(`<b>${esc(f.nama)}</b><br>Desa ${esc(f.desa)}, Kec. ${esc(f.kec)}<br>${STATUS[f.status].label}<br><a href="${f.link}" target="_blank">(Link Maps)</a>`).addTo(MAP); });
+  b.length ? MAP.fitBounds(b, { padding: [40, 40], maxZoom: 14 }) : MAP.setView([4.0, 97.35], 9);
+}
+function bind() {
+  document.querySelectorAll('img[data-f]').forEach(async im => {
+    const f = DATA.fasum.find(x => x.id === im.dataset.f), p = f.foto[+im.dataset.i];
+    im.src = await fotoSrc(p, key());
+    im.onclick = () => lightbox(im.src, `${f.nama} · Desa ${f.desa}`);
+  });
+  document.querySelectorAll('img.zoomable').forEach(im => im.onclick = () => lightbox(im.src, im.alt));
+  document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => putuskan(b.dataset.id, b.dataset.k));
+}
+function lightbox(src, cap) { $('#lb img').src = src; $('#lb .lbcap').textContent = cap; $('#lb').hidden = false; }
+$('#lb').onclick = () => $('#lb').hidden = true;
+function setTab(t) { TAB = t; document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); render(); }
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setTab(b.dataset.t));
+kabSel.onchange = () => { LS.set('kab', kabSel.value); load(); };
+$('#refresh').onclick = load;
+
+function putuskan(id, k) {
+  const f = DATA.fasum.find(x => x.id === id);
+  if (!apiUrl()) { alert('Server (Apps Script) belum diatur. Buka ⚙ Pengaturan.'); return; }
+  const isProg = k === 'Progres';
+  $('#dlgForm').innerHTML = `<h3>${isProg ? 'Catat progres' : 'Keputusan: ' + esc(k)}</h3><p>${esc(f.nama)}, Desa ${esc(f.desa)}</p>
+    ${isProg ? '<label>Progres (%)<input name="progres" type="number" min="0" max="100" required></label>' : ''}
+    <label>Catatan ${k === 'Ditangani' ? '(tindakan yang disetujui)' : ''}<textarea name="catatan" rows="3"></textarea></label>
+    <label>PIN PPK<input name="pin" type="password" inputmode="numeric" required value="${esc(sessionStorage.getItem('pin') || '')}"></label>
+    <div class="act"><button class="btn pri" value="ok">Simpan</button><button class="btn" value="batal" formnovalidate>Batal</button></div>`;
+  const dlg = $('#dlg'); dlg.showModal();
+  dlg.onclose = async () => {
+    if (dlg.returnValue !== 'ok') return;
+    const fd = new FormData($('#dlgForm')); sessionStorage.setItem('pin', fd.get('pin'));
+    const body = { action: 'keputusan', pin: fd.get('pin'), id_fasum: id, keputusan: k, catatan: fd.get('catatan') || '', progres: isProg ? fd.get('progres') : '' };
+    try {
+      const r = await fetch(apiUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }).then(r => r.json());
+      if (!r.ok) { alert('Gagal: ' + r.error); if (/PIN/.test(r.error)) sessionStorage.removeItem('pin'); return; }
+      load();
+    } catch (e) { alert('Gagal mengirim (periksa koneksi).'); }
+  };
+}
+$('#setBtn').onclick = () => {
+  $('#dlgForm').innerHTML = `<h3>Pengaturan</h3>
+    <label>URL server (Apps Script Web App)<input name="api" value="${esc(apiUrl())}" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label>Kode akses dashboard (bila diatur)<input name="kb" value="${esc(key())}"></label>
+    <div class="act"><button class="btn pri" value="ok">Simpan</button><button class="btn" value="batal">Batal</button></div>`;
+  const dlg = $('#dlg'); dlg.showModal();
+  dlg.onclose = () => { if (dlg.returnValue !== 'ok') return; const fd = new FormData($('#dlgForm')); LS.set('api_url', fd.get('api').trim()); LS.set('kode_baca', fd.get('kb').trim()); load(); };
+};
+load();
+</script>
+</body>
+</html>

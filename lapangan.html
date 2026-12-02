@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a68">
+<title>Lapor Lapangan · Aceh 3</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+<style>
+body{font-size:16px}main{max-width:640px;margin:0 auto;padding:10px 14px 90px}
+.step{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.step h2{margin:0 0 8px;font-size:16px}.step h2 b{background:var(--navy);color:#fff;border-radius:50%;display:inline-block;width:24px;height:24px;text-align:center;margin-right:6px}
+label{display:block;font-weight:700;font-size:14px;margin:10px 0 4px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg input{display:none}.seg label{margin:0;font-weight:700;border:1px solid var(--line);border-radius:20px;padding:8px 14px;cursor:pointer}
+.seg input:checked+label{background:var(--navy);color:#fff;border-color:var(--navy)}
+#gpsOut{font-size:14px;margin-top:8px}#mini{height:220px;border-radius:10px;margin-top:8px;display:none}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.thumbs div{position:relative}.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}
+.thumbs button{position:absolute;top:4px;right:4px;border:0;border-radius:50%;width:26px;height:26px;background:#fff;font-weight:700}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center}
+.bar .btn{flex:1;max-width:300px;padding:12px}
+.q{font-size:14px;border-bottom:1px solid var(--line);padding:8px 0;display:flex;justify-content:space-between;gap:8px}
+.pill{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px}
+.net{font-size:12px;font-weight:700;padding:3px 10px;border-radius:12px}
+#prev{margin-top:10px}
+</style>
+</head>
+<body>
+<header class="top">
+  <img src="icon-192.png" class="logo" alt="">
+  <div class="ttl"><div class="kicker">Aplikasi lapangan · Aceh 3</div><h1 style="font-size:18px">Lapor kondisi fasum</h1></div>
+  <span id="net" class="net"></span>
+  <button class="btn ghost" id="setBtn" title="Pengaturan">⚙</button>
+</header>
+<main>
+  <section class="step" id="setup" hidden>
+    <h2>Pengaturan awal (sekali saja)</h2>
+    <label>Kabupaten/kota<select id="sKab"></select></label>
+    <label>Kode tim lapangan (dari koordinator)<input id="sKode" autocomplete="off"></label>
+    <label>Kode pelapor (inisial, tidak ditampilkan di paparan)<input id="sPel" maxlength="12"></label>
+    <label>URL server (diisi koordinator)<input id="sApi" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <div class="act"><button class="btn pri" id="sSave">Simpan</button></div>
+  </section>
+
+  <form id="form">
+  <section class="step">
+    <h2><b>1</b>Pilih fasum</h2>
+    <select id="fasum" required></select>
+    <div id="baru" hidden>
+      <label>Nama fasum baru<input id="nNama" placeholder="mis. Poskesdes Desa X"></label>
+      <label>Jenis<select id="nJenis"><option>Kesehatan</option><option>Pendidikan</option><option>Ibadah</option><option>Pemerintahan</option><option>Olahraga</option><option>Jalan/Jembatan</option><option>Air/Sanitasi</option><option>Lainnya</option></select></label>
+      <label>Desa<input id="nDesa"></label>
+      <label>Kecamatan<input id="nKec" list="kecList"></label><datalist id="kecList"></datalist>
+    </div>
+  </section>
+
+  <section class="step">
+    <h2><b>2</b>Lokasi</h2>
+    <button type="button" class="btn pri" id="gps" style="width:100%;padding:12px">📍 Catat lokasi saya (GPS)</button>
+    <div id="gpsOut" class="muted">GPS tetap bekerja tanpa sinyal internet. Berdiri di depan fasum saat mencatat.</div>
+    <div id="mini"></div>
+    <p class="small muted" id="miniNote" hidden>Bila posisi kurang tepat, ketuk peta untuk memindahkan titik (peta hanya tampil bila pernah dibuka saat ada sinyal).</p>
+  </section>
+
+  <section class="step">
+    <h2><b>3</b>Kondisi eksisting</h2>
+    <label>Ada kerusakan?</label>
+    <div class="seg"><input type="radio" name="rusak" id="r1" value="Ya" required><label for="r1">Ya, rusak</label><input type="radio" name="rusak" id="r2" value="Tidak"><label for="r2">Tidak rusak</label></div>
+    <label>Sudah dibersihkan / diperbaiki?</label>
+    <div class="seg"><input type="radio" name="pl" id="p1" value="Belum" required><label for="p1">Belum</label><input type="radio" name="pl" id="p2" value="Sebagian"><label for="p2">Sebagian</label><input type="radio" name="pl" id="p3" value="Sudah"><label for="p3">Sudah</label><input type="radio" name="pl" id="p4" value="Direlokasi/pihak lain"><label for="p4">Direlokasi / pihak lain</label></div>
+    <label>Uraian kondisi<textarea id="kondisi" rows="3" required placeholder="mis. endapan lumpur 20 cm di ruang kelas, tumpukan kayu di halaman"></textarea></label>
+    <label>Usulan tindakan penanganan<textarea id="usulan" rows="2" placeholder="mis. pembersihan dengan ekskavator 2 hari"></textarea></label>
+    <label>Kendala<textarea id="kendala" rows="2"></textarea></label>
+    <label>Catatan khusus / kondisi tak terduga<textarea id="catatan" rows="2" placeholder="mis. bangunan di antara 2 aliran sungai, retak struktur, akses putus, warga menolak, dll."></textarea></label>
+    <div class="seg" style="margin-top:6px"><input type="checkbox" id="att"><label for="att">⚑ Minta perhatian khusus PPK</label></div>
+    <div id="prev"></div>
+  </section>
+
+  <section class="step">
+    <h2><b>4</b>Foto (1–6)</h2>
+    <input type="file" id="foto" accept="image/*" capture="environment" multiple>
+    <div class="thumbs" id="thumbs"></div>
+    <p class="small muted">Foto otomatis diperkecil agar hemat kuota. Ambil tampak depan, kerusakan utama, dan sekitar.</p>
+  </section>
+  </form>
+
+  <section class="step">
+    <h2>Antrean laporan di HP ini</h2>
+    <div id="queue" class="small muted">Belum ada.</div>
+  </section>
+</main>
+<div class="bar"><button class="btn" id="shareBtn" type="button">Bagikan</button><button class="btn pri" id="save" type="button">Simpan laporan</button></div>
+
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+let S = LS.get('lap_setup', null), FAS = [], POS = null, PHOTOS = [], map = null, mk = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+// ---- IndexedDB antrean ----
+const DB = new Promise((res, rej) => { const r = indexedDB.open('lapor-aceh3', 1); r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'uid' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const tx = async (mode, fn) => { const d = await DB; return new Promise((res, rej) => { const t = d.transaction('q', mode); const st = t.objectStore('q'); const out = fn(st); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); };
+const qAll = () => tx('readonly', st => st.getAll()); const qPut = v => tx('readwrite', st => st.put(v));
+
+function net() { const on = navigator.onLine; $('#net').textContent = on ? '● Online' : '○ Offline'; $('#net').className = 'net ' + (on ? 'st-ok' : 'st-kep'); }
+addEventListener('online', () => { net(); kirim(); }); addEventListener('offline', net); net();
+
+function showSetup(v) { $('#setup').hidden = !v; $('#form').hidden = v; }
+CFG.KAB.forEach(k => $('#sKab').add(new Option(k.nama, k.kode)));
+$('#setBtn').onclick = () => { if (S) { $('#sKab').value = S.kab; $('#sKode').value = S.kode; $('#sPel').value = S.pel; } $('#sApi').value = apiUrl(); showSetup(true); };
+$('#sSave').onclick = () => {
+  if (!$('#sKode').value.trim()) return alert('Isi kode tim lapangan.');
+  S = { kab: $('#sKab').value, kode: $('#sKode').value.trim(), pel: $('#sPel').value.trim() }; LS.set('lap_setup', S);
+  if ($('#sApi').value.trim()) LS.set('api_url', $('#sApi').value.trim());
+  showSetup(false); muatFasum();
+};
+
+async function muatFasum() {
+  let D = LS.get('fas_' + S.kab, null);
+  try { const d = await muatData(S.kab, ''); D = { fasum: d.fasum.map(f => ({ id: f.id, nama: f.nama, desa: f.desa, kec: f.kec })), kec: d.kec }; LS.set('fas_' + S.kab, D); } catch (e) {}
+  FAS = D ? D.fasum : [];
+  const sel = $('#fasum'); sel.innerHTML = '<option value="">— pilih fasum —</option>';
+  const kecs = [...new Set(FAS.map(f => f.kec))];
+  kecs.forEach(k => { const g = document.createElement('optgroup'); g.label = 'Kec. ' + k; FAS.filter(f => f.kec === k).forEach(f => g.appendChild(new Option(`${f.nama} (Desa ${f.desa})`, f.id))); sel.appendChild(g); });
+  sel.add(new Option('＋ Fasum baru (belum ada di daftar)', '__baru'));
+  $('#kecList').innerHTML = (D ? D.kec : []).map(k => `<option value="${esc(k)}">`).join('');
+}
+$('#fasum').onchange = e => $('#baru').hidden = e.target.value !== '__baru';
+
+// ---- GPS ----
+$('#gps').onclick = () => {
+  if (!navigator.geolocation) return alert('GPS tidak tersedia di perangkat ini.');
+  $('#gpsOut').textContent = 'Mencari posisi… (bisa 10–60 detik bila baru dinyalakan)';
+  navigator.geolocation.getCurrentPosition(p => setPos(p.coords.latitude, p.coords.longitude, Math.round(p.coords.accuracy), 'GPS'),
+    e => $('#gpsOut').innerHTML = '<span class="warn">GPS gagal: ' + esc(e.message) + '. Pastikan lokasi HP aktif lalu coba lagi.</span>',
+    { enableHighAccuracy: true, timeout: 60000, maximumAge: 0 });
+};
+function setPos(lat, lon, acc, src) {
+  POS = { lat: +lat.toFixed(7), lon: +lon.toFixed(7), akurasi: acc, src };
+  $('#gpsOut').innerHTML = `<b>${POS.lat}, ${POS.lon}</b> · akurasi ±${acc ?? '-'} m (${src}) · <a href="${mapsLink(POS.lat, POS.lon)}" target="_blank">(Link Maps)</a>` + (acc > 50 ? '<br><span class="warn">Akurasi rendah, tunggu sebentar lalu catat ulang.</span>' : '');
+  if (window.L) {
+    $('#mini').style.display = 'block'; $('#miniNote').hidden = false;
+    if (!map) { map = L.map('mini'); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OSM' }).addTo(map);
+      map.on('click', e => { setPos(e.latlng.lat, e.latlng.lng, null, 'koreksi manual'); }); }
+    map.setView([POS.lat, POS.lon], 17); mk ? mk.setLatLng([POS.lat, POS.lon]) : (mk = L.marker([POS.lat, POS.lon]).addTo(map));
+  }
+}
+
+// ---- Foto (kompres) ----
+$('#foto').onchange = async e => {
+  for (const file of [...e.target.files]) { if (PHOTOS.length >= 6) break; PHOTOS.push(await kompres(file)); }
+  e.target.value = ''; thumbs();
+};
+function kompres(file) { return new Promise(res => { const img = new Image(); img.onload = () => { const s = Math.min(1, 1280 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.7)); URL.revokeObjectURL(img.src); }; img.src = URL.createObjectURL(file); }); }
+function thumbs() { $('#thumbs').innerHTML = PHOTOS.map((p, i) => `<div><img src="${p}"><button type="button" data-x="${i}">✕</button></div>`).join(''); document.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { PHOTOS.splice(+b.dataset.x, 1); thumbs(); }); }
+
+// ---- pratinjau status ----
+document.getElementById('form').addEventListener('change', () => {
+  const r = document.querySelector('[name=rusak]:checked'), p = document.querySelector('[name=pl]:checked');
+  if (!r || !p) return;
+  const st = usulanStatus({ rusak: r.value, penanganan_lap: p.value });
+  $('#prev').innerHTML = `<span class="badge ${STATUS[st].cls}">Usulan status: ${STATUS[st].label}</span>` + (st === 'Menunggu Keputusan' ? '<p class="small muted">Isi usulan tindakan agar PPK bisa memutuskan.</p>' : '');
+});
+
+// ---- simpan & kirim ----
+function rekam() {
+  const f = $('#fasum').value, r = document.querySelector('[name=rusak]:checked'), p = document.querySelector('[name=pl]:checked');
+  if (!f) throw 'Pilih fasum.'; if (f === '__baru' && !$('#nNama').value.trim()) throw 'Isi nama fasum baru.';
+  if (!r || !p) throw 'Pilih kondisi kerusakan dan pembersihan.'; if (!$('#kondisi').value.trim()) throw 'Isi uraian kondisi.';
+  if (!PHOTOS.length) throw 'Tambahkan minimal 1 foto.';
+  if (!POS && !confirm('Lokasi GPS belum dicatat. Simpan tanpa koordinat?')) throw '';
+  if (r.value === 'Ya' && p.value !== 'Sudah' && p.value !== 'Direlokasi/pihak lain' && !$('#usulan').value.trim() && !confirm('Usulan tindakan masih kosong. Tetap simpan?')) throw '';
+  const now = new Date(), d = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+  const fb = FAS.find(x => x.id === f);
+  return { uid: S.kab + '-' + now.getTime().toString(36) + '-' + Math.random().toString(36).slice(2, 6), status: 'antre',
+    record: { uid: '', kab: S.kab, id_fasum: f === '__baru' ? '' : f, nama_baru: $('#nNama').value.trim(), jenis: $('#nJenis').value, desa: $('#nDesa').value.trim(), kec: $('#nKec').value.trim(),
+      tanggal: d, waktu: now.toISOString(), rusak: r.value, penanganan_lap: p.value, kondisi: $('#kondisi').value.trim(), usulan: $('#usulan').value.trim(), kendala: $('#kendala').value.trim(), catatan: $('#catatan').value.trim(), perhatian: $('#att').checked,
+      lat: POS ? POS.lat : '', lon: POS ? POS.lon : '', akurasi: POS ? POS.akurasi : '', pelapor: S.pel },
+    label: f === '__baru' ? $('#nNama').value.trim() : (fb ? `${fb.nama} (${fb.desa})` : f),
+    photos: PHOTOS.map(p => ({ b64: p.split(',')[1] })) };
+}
+$('#save').onclick = async () => {
+  if (!S) return showSetup(true);
+  let item; try { item = rekam(); } catch (e) { if (e) alert(e); return; }
+  item.record.uid = item.uid; await qPut(item);
+  document.getElementById('form').reset(); PHOTOS = []; POS = null; thumbs(); $('#gpsOut').textContent = 'Tersimpan. Siap mencatat fasum berikutnya.'; $('#prev').innerHTML = ''; $('#baru').hidden = true;
+  scrollTo(0, 0); renderQ(); kirim();
+};
+let sending = false;
+async function kirim() {
+  if (sending || !navigator.onLine || !apiUrl() || !S) return; sending = true;
+  for (const it of await qAll()) {
+    if (it.status === 'terkirim') continue;
+    try {
+      const r = await fetch(apiUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'lapor', kode: S.kode, record: it.record, photos: it.photos }) }).then(r => r.json());
+      if (r.ok) { it.status = 'terkirim'; it.photos = []; it.terkirim = new Date().toISOString(); } else { it.status = 'gagal'; it.err = r.error; }
+    } catch (e) { it.status = 'antre'; it.err = 'menunggu sinyal'; }
+    await qPut(it);
+  }
+  sending = false; renderQ();
+}
+async function renderQ() {
+  const a = (await qAll()).sort((x, y) => y.uid < x.uid ? -1 : 1).slice(0, 20);
+  $('#queue').innerHTML = a.length ? a.map(it => `<div class="q"><span>${esc(it.label)}<br><span class="muted">${tgl(it.record.tanggal)}${it.err && it.status !== 'terkirim' ? ' · ' + esc(it.err) : ''}</span></span><span class="pill ${it.status === 'terkirim' ? 'st-ok' : it.status === 'gagal' ? 'st-kep' : 'st-pan'}">${it.status === 'terkirim' ? '✔ terkirim' : it.status === 'gagal' ? '✕ gagal' : '⏳ antre'}</span></div>`).join('') + '<div class="act"><button class="btn" id="kirimBtn">Kirim sekarang</button></div>' : 'Belum ada.';
+  const kb = $('#kirimBtn'); if (kb) kb.onclick = kirim;
+}
+// Cadangan: bagikan laporan terakhir via aplikasi lain bila sinyal internet tidak ada sama sekali
+$('#shareBtn').onclick = async () => {
+  const a = (await qAll()).filter(x => x.status !== 'terkirim').sort((x, y) => y.uid < x.uid ? -1 : 1)[0];
+  if (!a) return alert('Tidak ada laporan yang belum terkirim.');
+  const r = a.record;
+  const txt = `LAPORAN HARIAN ${tgl(r.tanggal)}\nFasum: ${a.label}\nKoordinat: ${r.lat ? r.lat + ', ' + r.lon + ' ' + mapsLink(r.lat, r.lon) : '-'}\nRusak: ${r.rusak} | Pembersihan/perbaikan: ${r.penanganan_lap}\nKondisi: ${r.kondisi}\nUsulan: ${r.usulan || '-'}\nKendala: ${r.kendala || '-'}\nCatatan khusus: ${r.catatan || '-'}${r.perhatian ? ' [PERHATIAN PPK]' : ''}\nID: ${a.uid}`;
+  const files = await Promise.all(a.photos.map(async (p, i) => new File([await (await fetch('data:image/jpeg;base64,' + p.b64)).blob()], `${a.uid}_${i + 1}.jpg`, { type: 'image/jpeg' })));
+  try { if (navigator.canShare && navigator.canShare({ files })) await navigator.share({ text: txt, files }); else if (navigator.share) await navigator.share({ text: txt }); else { await navigator.clipboard.writeText(txt); alert('Teks laporan disalin.'); } } catch (e) {}
+};
+
+if (!S) showSetup(true); else muatFasum();
+renderQ(); setInterval(kirim, 60000); kirim();
+</script>
+</body>
+</html>
